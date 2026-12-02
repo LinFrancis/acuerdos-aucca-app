@@ -19,7 +19,7 @@ import streamlit as st
 
 TABLAS: dict[str, list[str]] = {
     "coop_proyectos": ["ID", "Nombre", "Tipo", "Fecha", "Estado", "Cliente", "Asistentes", "IVA",
-                       "Escenario", "Descripcion"],
+                       "Escenario", "Descripcion", "MontoDisponible"],
     "coop_items": ["ID", "ProyectoID", "Tipo", "Categoria", "Nombre", "Unidad", "Precio", "CostoUnit",
                    "CantidadPlan", "CantidadReal", "HorasPlan", "Productores", "Vendedor",
                    "PctProductor", "PctVendedor"],

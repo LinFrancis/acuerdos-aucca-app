@@ -249,20 +249,44 @@ def _sec_resumen(pid: str) -> None:
         asistentes = c5.number_input("Asistentes", min_value=0, step=1, value=int(M.num(p["Asistentes"])))
         ivas = ["Por definir", "Exento", "Afecto 19%"]
         iva = c6.selectbox("IVA", ivas, index=ivas.index(p["IVA"]) if p["IVA"] in ivas else 0)
+        c7, c8 = st.columns(2)
+        tipos = ["Visita / jornada", "Taller o curso", "Feria / mercadito", "Arriendo de espacio", "Asesoría",
+                 "Venta de productos", "Otro"]
+        tipo = c7.selectbox("Tipo de proyecto", tipos, index=tipos.index(p["Tipo"]) if p["Tipo"] in tipos else 0)
+        esc_df = D.cargar("coop_parametros")
+        esc_ids = [""] + esc_df["ID"].tolist()
+        esc_nom = dict(zip(esc_df["ID"], esc_df["Nombre"]))
+        esc_sel = c8.selectbox("Escenario de reparto del proyecto", esc_ids, format_func=lambda i: esc_nom.get(i, "(parámetros base)"),
+                               index=esc_ids.index(p["Escenario"]) if p["Escenario"] in esc_ids else 0)
+        calculado = _calcular(pid, _params_de(p.get("Escenario", "")))["resumen"]["ingreso_servicios_oferta"]
+        monto = st.text_input("Dinero disponible a repartir por los servicios ($)", p.get("MontoDisponible", ""),
+                              placeholder=f"Vacío = lo que suma la oferta ({clp(calculado)})",
+                              help="Es lo que el cliente pagó y está disponible en la cuenta, sin incluir ventas de plantas. "
+                                   "Si lo dejas vacío se usa lo que suma la oferta (precio × cantidad de cada línea). "
+                                   "Si escribes un monto, reemplaza ese cálculo y se reparte entre las líneas en proporción.")
+        st.caption(f"La oferta de este proyecto suma **{clp(calculado)}** en servicios. Corrígela en «Registro → Oferta» "
+                   "o fija aquí el monto real.")
         desc = st.text_area("Descripción y aprendizajes", p["Descripcion"], height=100)
         if st.form_submit_button("💾 Guardar perfil", type="primary"):
-            p.update({"Nombre": nombre, "Estado": estado, "Fecha": fecha, "Cliente": cliente, "Asistentes": asistentes,
-                      "IVA": iva, "Descripcion": desc})
-            D.guardar_fila("coop_proyectos", p)
-            st.success("Guardado.")
-            st.rerun()
+            txt = monto.strip()
+            if txt and (M.num(txt, default=-1.0) < 0):
+                st.error("El monto debe ser un número positivo (por ejemplo 512000). Déjalo vacío para usar la oferta.")
+            else:
+                p.update({"Nombre": nombre, "Estado": estado, "Fecha": fecha, "Cliente": cliente, "Asistentes": asistentes,
+                          "IVA": iva, "Descripcion": desc, "Tipo": tipo, "Escenario": esc_sel,
+                          "MontoDisponible": str(int(round(M.num(txt)))) if txt else ""})
+                D.guardar_fila("coop_proyectos", p)
+                st.success("Guardado. Los resultados se recalcularon; si ya habías generado los pagos, vuelve a "
+                           "«Pagos y fondos → Generar / actualizar pagos».")
+                st.rerun()
     items = D.cargar_proyecto("coop_items", pid)
     res = _calcular(pid, _params_de(p.get("Escenario", "")))
     r = res["resumen"]
     _checklist_proyecto(pid, p, r)
     c = st.columns(4)
     c[0].metric("Líneas de oferta", len(items))
-    c[1].metric("Ingreso del proyecto", clp(r["ingreso_total"]))
+    c[1].metric("Ingreso del proyecto", clp(r["ingreso_total"]),
+                help="Servicios más ventas de productos" + (" · el monto de servicios está fijado a mano" if r["monto_fijado"] else ""))
     c[2].metric("Costos", clp(r["costos_total"]))
     c[3].metric("Horas registradas", f"{r['horas_totales']:g}")
     if st.toggle("⚠️ Zona de eliminación", key=f"zona_del_{pid}"):

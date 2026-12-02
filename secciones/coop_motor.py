@@ -178,12 +178,29 @@ def calcular(proyecto: dict, items, ventas, produccion, registro, costos,
     # ---- líneas de servicio
     lineas: list[dict] = []
     ingreso_serv = 0.0
+    # Dinero disponible fijado a mano en el proyecto: reemplaza lo que suma la oferta (precio × cantidad)
+    # y se reparte entre las líneas de servicio en proporción a lo que cada una suma.
+    crudo: dict[str, int] = {}
+    for i in items:
+        if texto(i.get("Tipo")) == "Servicio":
+            c_ = num(i.get("CantidadReal"), default=0.0) or asistentes
+            crudo[texto(i.get("ID"))] = int(round(num(i.get("Precio")) * c_))
+    ingreso_oferta = sum(crudo.values())
+    fijado = texto(proyecto.get("MontoDisponible")) != ""
+    ingresos_linea = dict(crudo)
+    if fijado:
+        monto_fijo = max(int(round(num(proyecto.get("MontoDisponible")))), 0)
+        pesos = crudo if ingreso_oferta > 0 else {k: 1 for k in crudo}
+        ingresos_linea = repartir(monto_fijo, pesos) if pesos else {}
+        if monto_fijo != ingreso_oferta:
+            alertas.append(f"El dinero disponible de los servicios está fijado a mano en ${monto_fijo:,.0f} "
+                           f"(la oferta suma ${ingreso_oferta:,.0f}); las líneas se ajustaron en proporción.".replace(",", "."))
     for i in items:
         if texto(i.get("Tipo")) != "Servicio":
             continue
         iid = texto(i.get("ID"))
         cant = num(i.get("CantidadReal"), default=0.0) or asistentes
-        ingreso = round(num(i.get("Precio")) * cant)
+        ingreso = ingresos_linea.get(iid, 0) if fijado else crudo[iid]
         ingreso_serv += ingreso
         lineas.append({"ID": iid, "Línea": texto(i.get("Nombre")), "Tipo": "Servicio",
                        "Categoría": texto(i.get("Categoria")), "Cantidad": cant,
@@ -417,6 +434,7 @@ def calcular(proyecto: dict, items, ventas, produccion, registro, costos,
     pagos_trabajo = sum(f["Pago por trabajo"] for f in filas)
     resumen = {
         "ingreso_servicios": int(ingreso_serv), "ingreso_productos": ingreso_prod,
+        "ingreso_servicios_oferta": int(ingreso_oferta), "monto_fijado": fijado,
         "ingreso_total": int(ingreso_total), "costos_total": int(round(costos_totales)),
         "margen_servicios": int(round(margen_serv)),
         "reserva_espacio": reserva_espacio, "fondo_comun": fondo_comun, "excedente_bolsa": excedente,

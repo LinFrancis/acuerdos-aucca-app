@@ -324,3 +324,40 @@ def test_migracion_de_productores_de_plantas(tmp_path, monkeypatch):
     it = CD.cargar_proyecto("coop_items", PID).set_index("ID")
     assert it.loc["p-viva", "Productores"] == DIEGO and it.loc["p-seca", "Productores"] == CALA
     assert CD.migrar_productores_plantas() is False                      # no se repite ni pisa
+
+
+def _con_monto(monto):
+    proyecto = dict(D["coop_proyectos"][0], MontoDisponible=monto)
+    return M.calcular(proyecto, D["coop_items"], D["coop_ventas"], D["coop_produccion"], D["coop_registro"],
+                      D["coop_costos"], D["coop_personas"], M.params_completos({}))
+
+
+def test_monto_disponible_fijado_a_mano_reemplaza_la_oferta():
+    base = _con_monto("")["resumen"]
+    assert base["ingreso_servicios"] == 512000 and base["monto_fijado"] is False
+    res = _con_monto("450000")
+    r = res["resumen"]
+    assert r["monto_fijado"] is True
+    assert r["ingreso_servicios"] == 450000 and r["ingreso_servicios_oferta"] == 512000
+    assert r["margen_servicios"] == 450000 - 59678
+    assert r["diferencia_cuadratura"] == 0 and res["balance_ok"]
+    lineas = res["lineas"]
+    serv = lineas[lineas["Tipo"] == "Servicio"]
+    assert serv["Ingreso"].sum() == 450000                       # las líneas se ajustan sin perder un peso
+    assert any("fijado a mano" in a for a in res["alertas"])
+    assert not any("fijado a mano" in a for a in _con_monto("")["alertas"])
+
+
+def test_monto_fijado_igual_a_la_oferta_no_alerta_y_cero_es_valido():
+    assert not any("fijado a mano" in a for a in _con_monto("512000")["alertas"])
+    r = _con_monto("0")["resumen"]
+    assert r["ingreso_servicios"] == 0 and r["monto_fijado"] is True
+
+
+def test_el_monto_fijado_se_guarda_en_la_hoja(tmp_path, monkeypatch):
+    from secciones import coop_datos as CD
+    monkeypatch.setattr(CD, "_LOCAL", tmp_path)
+    monkeypatch.setattr(CD, "usa_sheets", lambda: False)
+    fila = dict(D["coop_proyectos"][0], MontoDisponible="480000")
+    CD.guardar_fila("coop_proyectos", fila)
+    assert CD.cargar("coop_proyectos").iloc[0]["MontoDisponible"] == "480000"
